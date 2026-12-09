@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DropCours — Connexion</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="portal">
+    <div class="portal-brand"><span class="mark">◆</span><div><strong>DropCours</strong><small>Plateforme de formation</small></div></div>
+    <div class="portal-card">
+      <h1>Connexion</h1>
+      <p>Connectez-vous pour accéder à votre espace Formateur, Administrateur ou Super Admin.</p>
+
+      <div id="resume" class="resume" hidden></div>
+
+      <form id="login-form" novalidate>
+        <label class="field" for="email"><span>Adresse e-mail</span>
+          <input id="email" name="email" type="email" autocomplete="username" required>
+        </label>
+        <label class="field" for="password"><span>Mot de passe</span>
+          <div class="pw">
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button type="button" id="toggle-pw" aria-pressed="false">Afficher</button>
+          </div>
+        </label>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+        <button class="submit" type="submit">Se connecter</button>
+      </form>
+
+      <section class="demo" aria-labelledby="demo-title">
+        <h2 id="demo-title">Comptes de démonstration</h2>
+        <p>Cliquez sur un compte pour remplir le formulaire.</p>
+        <div id="demo-list" class="demo-list"></div>
+      </section>
+
+      <div class="portal-note">Les comptes, les droits et les données sont simulés dans ce navigateur. En frontend seul, cette protection ne remplace pas une authentification serveur.</div>
+    </div>
+  </main>
+  <script src="shared.js"></script>
+  <script src="data.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

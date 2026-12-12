@@ -1,8 +1,13 @@
-/* DropCours — styles communs aux 3 dashboards (panneau, tiroir de validation, notifications). */
+/* DropCours design tokens and shared dashboard components. */
 :root {
   --dc-primary: #004ac6; --dc-on-primary: #fff; --dc-soft: #dbe1ff;
+  --dc-brand: #004ac6; --dc-brand-text: #fff;
   --dc-surface: #fff; --dc-low: #f3f5fa; --dc-line: #d5d9e6;
   --dc-text: #191b23; --dc-muted: #5d6070; --dc-danger: #ba1a1a;
+  --dc-background: #f5f7fb; --dc-on-background: #191b23;
+  --dc-surface-container: #eceff7; --dc-surface-container-low: #f3f5fa;
+  --dc-surface-container-high: #e5e8f2; --dc-outline: #737686;
+  --dc-on-surface-variant: #434655;
   --dc-shadow: 0 2px 8px #0000000f;
   --dc-neutral-bg: #eceef5; --dc-neutral-fg: #3b3f4f;
   --dc-info-bg: #dbe7ff;    --dc-info-fg: #0b3a99;
@@ -12,9 +17,14 @@
   --dc-ok-bg: #dcfce7;      --dc-ok-fg: #14532d;
 }
 .dark {
-  --dc-primary: #7da2ff; --dc-on-primary: #0b1b44; --dc-soft: #1e2c55;
-  --dc-surface: #1b1e27; --dc-low: #232735; --dc-line: #343a4d;
-  --dc-text: #e6e8f0; --dc-muted: #9aa0b4; --dc-danger: #ffb4ab;
+  --dc-primary: #b4c5ff; --dc-on-primary: #002a78; --dc-soft: #243568;
+  --dc-brand: #2563eb; --dc-brand-text: #fff;
+  --dc-surface: #141925; --dc-low: #181e2c; --dc-line: #2b3347;
+  --dc-text: #e6e8f0; --dc-muted: #b8bfd3; --dc-danger: #ffb4ab;
+  --dc-background: #0d111a; --dc-on-background: #e6e8f0;
+  --dc-surface-container: #1e2536; --dc-surface-container-low: #181e2c;
+  --dc-surface-container-high: #252d40; --dc-outline: #8d94a8;
+  --dc-on-surface-variant: #b8bfd3;
   --dc-shadow: 0 2px 8px #0006;
   --dc-neutral-bg: #2a2f40; --dc-neutral-fg: #cfd3e2;
   --dc-info-bg: #1c2f5e;    --dc-info-fg: #bcd0ff;
@@ -23,6 +33,25 @@
   --dc-danger-bg: #5a1c1a;  --dc-danger-fg: #ffcfca;
   --dc-ok-bg: #123d24;      --dc-ok-fg: #b7f0cb;
 }
+
+.appearance-controls { display: flex; align-items: center; gap: 5px; }
+.appearance-controls button {
+  min-width: 34px; min-height: 32px; padding: 0 8px; color: var(--dc-muted);
+  background: transparent; border: 0; border-radius: 4px; cursor: pointer;
+  font: 600 12px "Instrument Sans", sans-serif;
+}
+.appearance-controls button:hover,
+.appearance-controls button[aria-pressed="true"] {
+  color: var(--dc-primary); background: var(--dc-low);
+}
+.appearance-controls .theme-toggle {
+  width: 34px; min-width: 34px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--dc-line);
+}
+.appearance-controls svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.appearance-controls .icon-sun { display: none; }
+.dark .appearance-controls .icon-sun { display: block; }
+.dark .appearance-controls .icon-moon { display: none; }
 
 /* ---------- Garde d'accès ---------- */
 .frontend-guard { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f5f7fb; font-family: Arial, sans-serif; color: #191b23; }

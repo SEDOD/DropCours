@@ -13,10 +13,11 @@
   const KEY_SESSION = 'dropcours_session';
   const KEY_ROLE = 'dropcours_session_role'; // conservé pour compatibilité avec l'ancienne version
 
-  const ROLE_NAMES = { teacher: 'Formateur', admin: 'Administrateur', 'super-admin': 'Super Admin' };
-  const SPACE_ACCESS = { teacher: ['teacher'], admin: ['admin'], 'super-admin': ['super-admin', 'admin', 'teacher'] };
+  const ROLE_NAMES = { student: 'Étudiant', teacher: 'Formateur', admin: 'Administrateur', 'super-admin': 'Super Admin' };
+  const SPACE_ACCESS = { student: ['student'], teacher: ['teacher'], admin: ['admin'], 'super-admin': ['super-admin', 'admin', 'teacher'] };
 
   const ACCOUNTS = [
+    { email: 'etudiant@dropcours.demo', password: 'etudiant123', name: 'Étudiant Démo', role: 'student', title: 'Apprenant' },
     { email: 'marc-antoine.dubois@dropcours.demo', password: 'formateur123', name: 'Marc-Antoine Dubois', role: 'teacher', title: 'Formateur principal' },
     { email: 'thomas.girard@dropcours.demo', password: 'admin123', name: 'Thomas Girard', role: 'admin', title: 'Administrateur' },
     { email: 'claire.lefevre@dropcours.demo', password: 'superadmin123', name: 'Claire Lefèvre', role: 'super-admin', title: 'Super administratrice' }
@@ -71,18 +72,46 @@
     return null;
   }
   function login(email, password) {
-    const account = ACCOUNTS.find(a => a.email === String(email).trim().toLowerCase() && a.password === password);
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const s = load();
+    const account = ACCOUNTS.find(a => a.email === normalizedEmail && a.password === password)
+      || (s.registeredStudents || []).find(a => a.email === normalizedEmail && a.password === password);
     if (!account) {
-      const s = load(); audit(s, { name: 'Visiteur', email: String(email).trim().slice(0, 80), role: '' }, 'auth', 'Échec de connexion', '', 'Identifiants incorrects'); save(s);
+      audit(s, { name: 'Visiteur', email: normalizedEmail.slice(0, 80), role: '' }, 'auth', 'Échec de connexion', '', 'Identifiants incorrects'); save(s);
       return null;
     }
-    const session = { email: account.email, name: account.name, role: account.role, title: account.title, loginAt: Date.now() };
+    const profile = account.role === 'student' && (s.learners || []).find(l => l.email === account.email);
+    const session = { email: account.email, name: profile ? profile.name : account.name, role: account.role, title: account.title, loginAt: Date.now() };
     ls.set(KEY_SESSION, JSON.stringify(session));
     ls.set(KEY_ROLE, account.role);
-    const s = load(); audit(s, account, 'auth', 'Connexion', ROLE_NAMES[account.role]);
+    audit(s, session, 'auth', 'Connexion', ROLE_NAMES[account.role]);
     const d = (s.directory || []).find(u => u.email === account.email); if (d) d.lastLogin = Date.now();
     save(s);
     return session;
+  }
+
+  function registerStudent(name, email, password) {
+    const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (cleanName.length < 2 || cleanName.length > 80) return { ok: false, error: 'Le nom doit contenir entre 2 et 80 caractères.' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) return { ok: false, error: 'Saisissez une adresse e-mail valide.' };
+    if (typeof password !== 'string' || password.length < 8) return { ok: false, error: 'Le mot de passe doit contenir au moins 8 caractères.' };
+
+    const s = load();
+    if (ACCOUNTS.some(a => a.email === normalizedEmail)
+      || (s.registeredStudents || []).some(a => a.email === normalizedEmail)
+      || (s.learners || []).some(learner => learner.email === normalizedEmail)) {
+      return { ok: false, error: 'Cette adresse e-mail est déjà utilisée.' };
+    }
+
+    const account = { email: normalizedEmail, password, name: cleanName, role: 'student', title: 'Apprenant' };
+    s.registeredStudents = [...(s.registeredStudents || []), account];
+    const learner = { id: uid('l'), name: cleanName, email: normalizedEmail, joinedAt: Date.now() };
+    s.learners.push(learner);
+    s.directory.push({ email: normalizedEmail, name: cleanName, role: 'student', title: 'Apprenant', lastLogin: Date.now(), active: true });
+    audit(s, account, 'auth', 'Compte étudiant créé', cleanName);
+    if (!save(s)) return { ok: false, error: 'Impossible d’enregistrer le compte dans ce navigateur.' };
+    return { ok: true };
   }
   function logout() {
     const who = getSession();
@@ -158,6 +187,7 @@
   function normalize(raw) {
     const s = { ...DEFAULTS, ...raw };
     let seeded = false;
+    if (!Array.isArray(s.registeredStudents)) s.registeredStudents = [];
     if (!Array.isArray(s.catalog)) { Object.assign(s, seedData()); seeded = true; }
     if (!Array.isArray(s.notifications)) s.notifications = [];
     s.activities = (Array.isArray(s.activities) ? s.activities : []).map(a => (typeof a === 'string' ? { ts: 0, text: a } : a));
@@ -172,13 +202,18 @@
     return state;
   }
   function save(state) {
-    ls.set(KEY_STATE, JSON.stringify(state));
-    window.dispatchEvent(new CustomEvent('dropcours:statechange'));
+    const stored = ls.set(KEY_STATE, JSON.stringify(state));
+    if (stored) window.dispatchEvent(new CustomEvent('dropcours:statechange'));
+    return stored;
   }
   function resetDemo() { ls.del(KEY_STATE); window.dispatchEvent(new CustomEvent('dropcours:statechange')); }
 
   const fail = error => ({ ok: false, error });
-  function mutate(fn) { const s = load(); const r = fn(s); if (r && r.ok) save(s); return r; }
+  function mutate(fn) {
+    const s = load(), result = fn(s);
+    if (result && result.ok && !save(s)) return fail('Impossible d’enregistrer les changements dans ce navigateur.');
+    return result;
+  }
   function addHistory(c, actor, action, note) {
     const ts = Date.now();
     c.history.push({ ts, by: actor.name, role: actor.space, action, note: note || '' });
@@ -374,7 +409,7 @@
     core: { hooks: HOOKS, mutate, fail, audit, notify, uid, can, addHistory, findCourse, Workflow, ROLE_NAMES, EDITABLE, STATUS, PERMISSIONS, DEFAULT_ADMIN_PERMS, ACCOUNTS, CATEGORIES, LEVELS, seedData, esc, rel, fullDate },
     registerApp: app => { APPS.push(app); onAppRegistered(app); },
     accounts: ACCOUNTS, roleNames: ROLE_NAMES, spaceAccess: SPACE_ACCESS,
-    getSession, login, logout, load, save, resetDemo, Workflow, STATUS,
+    getSession, login, registerStudent, logout, load, save, resetDemo, Workflow, STATUS,
     spaceUrl: role => `${BASE}${role}/index.html`, homeUrl: `${BASE}index.html`
   };
 
@@ -391,10 +426,12 @@
     const who = session ? `Votre compte (<b>${esc(ROLE_NAMES[session.role])}</b>) n’a pas accès à l’espace ${esc(ROLE_NAMES[space])}.`
       : `Vous n’êtes pas connecté. Connectez-vous pour accéder à l’espace ${esc(ROLE_NAMES[space])}.`;
     body.innerHTML = `<main class="frontend-guard"><div><span class="guard-mark">!</span><h1>Accès non autorisé</h1><p>${who}</p>`
-      + `<a href="${BASE}index.html">${session ? 'Retour à l’accueil' : 'Se connecter'}</a>`
+      + `<a href="${session ? `${BASE}index.html` : `${BASE}login.html`}">${session ? 'Retour à l’accueil' : 'Se connecter'}</a>`
       + `<small>Cette restriction est une simulation frontend. Une authentification serveur sera nécessaire pour une vraie sécurité.</small></div></main>`;
     return;
   }
+
+  if (space === 'student') return;
 
   function startUI() {
   const actor = { name: session.name, email: session.email, role: session.role, space };

@@ -54,6 +54,10 @@
     });
   }
   const allLessons = c => (c.curriculum || []).flatMap(m => m.lessons);
+  const isProgrammingCourse = course => {
+    const text = `${course.category || ''} ${course.title || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return /\b(developpement web|programmation|html|css|javascript|typescript|python|php|java|react|node(?:\.js)?|fullstack|front.?end|back.?end)\b/.test(text);
+  };
 
   /* ---------- Étudiants, progression, tentatives ---------- */
   const FIRST = ['Aïcha', 'Moussa', 'Fatou', 'Koffi', 'Awa', 'Yao', 'Mariam', 'Ibrahima', 'Sènami', 'Codjo', 'Nadège', 'Rodrigue', 'Chantal', 'Habib', 'Estelle', 'Brice', 'Salomé', 'Daouda', 'Géraldine', 'Théo', 'Inès', 'Armand', 'Prisca', 'Lucien', 'Rachida', 'Séraphin', 'Adjoa', 'Fabrice'];
@@ -91,6 +95,56 @@
         });
       }
     }
+  }
+
+  function ensureDemoStudent(s, now) {
+    const account = ACCOUNTS.find(a => a.role === 'student');
+    if (!account) return false;
+    let changed = false;
+    let learner = s.learners.find(l => l.email === account.email);
+    if (!learner) {
+      learner = { id: 'demo-student', name: account.name, email: account.email, joinedAt: now - 20 * DAY };
+      s.learners.push(learner);
+      changed = true;
+    }
+
+    const samples = [
+      ['Architecture React', 5],
+      ['JavaScript moderne', 'all']
+    ];
+    samples.forEach(([title, lessonTarget]) => {
+      const course = s.catalog.find(c => c.title === title && c.status === 'approved');
+      if (!course || s.progress.some(p => p.learnerId === learner.id && p.courseId === course.id)) return;
+      const lessons = allLessons(course);
+      const lessonsDone = lessonTarget === 'all' ? lessons.length : Math.min(Number(lessonTarget), lessons.length);
+      const progress = lessons.length ? Math.round((lessonsDone / lessons.length) * 100) : 0;
+      const lastIndex = lessonsDone - 1;
+      s.progress.push({
+        learnerId: learner.id, courseId: course.id, progress,
+        lessonsDone,
+        enrolledAt: now - (progress === 100 ? 14 : 6) * DAY,
+        lastActive: now - (progress === 100 ? 2 : 1) * DAY,
+        lastLessonId: progress > 0 && lessons[lastIndex] ? lessons[lastIndex].id : '',
+        reminderAt: 0
+      });
+      changed = true;
+    });
+
+    if (!s.attempts.some(a => a.learnerId === learner.id)) {
+      const course = s.catalog.find(c => c.title === 'Architecture React' && c.status === 'approved');
+      const quiz = course && allLessons(course).find(l => l.type === 'quiz');
+      if (quiz && quiz.quiz && quiz.quiz.questions.length) {
+        const answers = quiz.quiz.questions.map((q, i) => i === quiz.quiz.questions.length - 1
+          ? (q.correct + 1) % q.options.length
+          : q.correct);
+        s.attempts.push({
+          id: 'demo-student-attempt-1', learnerId: learner.id, courseId: course.id,
+          lessonId: quiz.id, answers, score: gradeQuiz(quiz.quiz, answers).score, ts: now - DAY
+        });
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /* ---------- Annuaire, droits, journal ---------- */
@@ -137,6 +191,7 @@
     if (!Array.isArray(s.attempts)) { s.attempts = []; changed = true; }
     if (!Array.isArray(s.directory)) { s.directory = seedDirectory(s, now); changed = true; }
     ACCOUNTS.forEach(a => { if (!s.directory.some(u => u.email === a.email)) { s.directory.push({ email: a.email, name: a.name, role: a.role, title: a.title, lastLogin: now, active: true }); changed = true; } });
+    if (ensureDemoStudent(s, now)) changed = true;
     if (!s.access || typeof s.access !== 'object') {
       s.access = {
         'thomas.girard@dropcours.demo': { perms: [...DEFAULT_ADMIN_PERMS] },
@@ -334,5 +389,55 @@
     resetPermissions(actor, email) { return Workflow.setPermissions(actor, email, DEFAULT_ADMIN_PERMS); }
   });
 
-  DC.data = { gradeQuiz, allLessons, STATUS_OF };
+  function studentDashboard(email) {
+    const s = DC.load();
+    const learner = s.learners.find(l => l.email === String(email || '').trim().toLowerCase());
+    if (!learner) return null;
+    const published = s.catalog.filter(c => c.status === 'approved' && isProgrammingCourse(c));
+    const courseIds = new Set();
+    const enrollments = s.progress
+      .filter(p => p.learnerId === learner.id)
+      .map(progress => {
+        const course = published.find(c => c.id === progress.courseId);
+        if (!course) return null;
+        courseIds.add(course.id);
+        const lessons = allLessons(course);
+        const lesson = lessons.find(l => l.id === progress.lastLessonId) || null;
+        const module = lesson && course.curriculum.find(m => m.lessons.some(l => l.id === lesson.id));
+        return {
+          progress, course,
+          lastLesson: lesson ? { title: lesson.title, moduleTitle: module ? module.title : '' } : null,
+          attempts: s.attempts.filter(a => a.learnerId === learner.id && a.courseId === course.id)
+            .map(attempt => {
+              const quiz = lessons.find(l => l.id === attempt.lessonId);
+              return { ...attempt, lessonTitle: quiz ? quiz.title : 'Évaluation' };
+            })
+        };
+      })
+      .filter(Boolean);
+    return {
+      learner,
+      enrollments,
+      availableCourses: published.filter(c => !courseIds.has(c.id))
+    };
+  }
+
+  function updateStudentName(email, value) {
+    const name = String(value || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 2 || name.length > 80) return fail('Le nom doit contenir entre 2 et 80 caractères.');
+    return mutate(s => {
+      const learner = s.learners.find(l => l.email === String(email || '').trim().toLowerCase());
+      if (!learner) return fail('Profil étudiant introuvable.');
+      const previousName = learner.name;
+      learner.name = name;
+      const directoryEntry = s.directory.find(u => u.email === learner.email);
+      if (directoryEntry) directoryEntry.name = name;
+      const account = (s.registeredStudents || []).find(a => a.email === learner.email);
+      if (account) account.name = name;
+      audit(s, { name: previousName, email: learner.email, role: 'student' }, 'profile', 'Profil modifié', name);
+      return { ok: true, name };
+    });
+  }
+
+  DC.data = { gradeQuiz, allLessons, STATUS_OF, isProgrammingCourse, studentDashboard, updateStudentName };
 })();
